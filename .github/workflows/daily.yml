@@ -1,0 +1,42 @@
+name: daily-insider-signals
+on:
+  schedule:
+    - cron: "17 11 * * 1-5"      # ~6:17am ET weekdays; re-scans the last 7 days, so a missed run self-heals
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: daily-insider-signals
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PUBLIC_REPO: ${{ secrets.PUBLIC_LOG_REPO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Run daily job
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}   # e.g. "Victor Smith victor@example.com"
+          QUIVER_TOKEN: ${{ secrets.QUIVER_TOKEN }}       # optional; omit for insider-only
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: python -m insider_signal.cli daily --days-back 7
+      - name: Commit state to private repo
+        run: |
+          git config user.name "signal-bot"; git config user.email "signal-bot@users.noreply.github.com"
+          for f in form4_recent.csv.gz form4_seen.csv.gz forward_log.csv vendor_candidates.csv congress_recent.csv digest.md; do if [ -f data/$f ]; then git add data/$f; fi; done
+          git diff --cached --quiet || (git commit -m "daily update $(date -u +%F)" && git push)
+      - name: Publish forward log to public repo (independent timestamp)
+        if: ${{ env.PUBLIC_REPO != '' }}
+        env:                                               # PUBLIC_LOG_REPO e.g. "yourname/insider-signal-log"
+          PUBLIC_TOKEN: ${{ secrets.PUBLIC_LOG_TOKEN }}    # fine-grained PAT, contents:write on that repo only
+        run: |
+          git clone "https://x-access-token:${PUBLIC_TOKEN}@github.com/${PUBLIC_REPO}.git" pub
+          cp data/forward_log.csv pub/forward_log.csv
+          cd pub && git config user.name "signal-bot" && git config user.email "signal-bot@users.noreply.github.com"
+          git add forward_log.csv && (git diff --cached --quiet || (git commit -m "log $(date -u +%F)" && git push))

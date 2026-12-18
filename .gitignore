@@ -1,0 +1,13 @@
+# big or local-only data stays off GitHub; the daily job's small state files are committed
+data/*
+!data/form4_recent.csv.gz
+!data/form4_seen.csv.gz
+!data/forward_log.csv
+!data/vendor_candidates.csv
+!data/size_cutoff.json
+!data/congress_recent.csv
+!data/digest.md
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/

@@ -1,0 +1,6 @@
+pandas
+numpy
+requests
+tabulate
+yfinance
+pytest
