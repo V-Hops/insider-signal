@@ -54,13 +54,14 @@ def run(cfg, f4: pd.DataFrame, since: str, fetch=fetch_recent) -> pd.DataFrame:
     cut_path, cand_path = cfg.data_dir / "size_cutoff.json", cfg.data_dir / "vendor_candidates.csv"
     if not cut_path.exists():
         print("vendor signal skipped: data/size_cutoff.json missing (run `python -m insider_signal.cli size-cutoff` locally and commit it)")
+        empty.attrs["stats"] = {"error": "size_cutoff.json missing"}
         return empty
     cutoff = float(json.loads(cut_path.read_text())["dollar_vol"])
     cand = vendor_test.candidate_events(f4, cfg)
     cand = cand[cand.signal_date >= pd.Timestamp(since)]
     done = pd.read_csv(cand_path, parse_dates=["signal_date"]) if cand_path.exists() else pd.DataFrame(columns=CAND_COLS)
     seen = set(zip(done.ticker, pd.to_datetime(done.signal_date)))
-    rows = []
+    rows, failed = [], []
     for r in cand.itertuples():
         if (r.ticker, r.signal_date) in seen:
             continue
@@ -68,6 +69,7 @@ def run(cfg, f4: pd.DataFrame, since: str, fetch=fetch_recent) -> pd.DataFrame:
             g = gate(fetch(r.ticker), r.signal_date, cutoff)
         except Exception as e:
             print(f"  vendor gate: no prices for {r.ticker} ({type(e).__name__}); will retry next run")
+            failed.append(r.ticker)
             continue
         if g is None:
             continue
@@ -79,6 +81,8 @@ def run(cfg, f4: pd.DataFrame, since: str, fetch=fetch_recent) -> pd.DataFrame:
     ok = done[done.passed.astype(str).str.lower() == "true"] if len(done) else done
     ok = ok[pd.to_datetime(ok.signal_date) >= pd.Timestamp(since)]
     print(f"vendor signal: {len(cand)} candidates in window, {len(rows)} newly checked, {len(ok)} pass size and trend gates")
-    if ok.empty:
-        return empty
-    return pd.DataFrame({"signal": vendor_test.NAME, "ticker": ok.ticker.values, "signal_date": pd.to_datetime(ok.signal_date).values})
+    stats = {"candidates": len(cand), "checked": len(rows), "passed": len(ok), "failed": sorted(set(failed))}
+    out = empty if ok.empty else pd.DataFrame(
+        {"signal": vendor_test.NAME, "ticker": ok.ticker.values, "signal_date": pd.to_datetime(ok.signal_date).values})
+    out.attrs["stats"] = stats
+    return out

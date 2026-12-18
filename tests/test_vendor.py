@@ -185,3 +185,21 @@ def test_size_cutoff_ignores_thin_last_row():
     dv.iloc[-8:-1, 5] = np.nan
     c = vl.size_cutoff(dv, "SPY", 500)
     assert c["dollar_vol"] == 101.0 and c["as_of"] == str(idx[-1].date())
+
+
+def test_short_digest(tmp_path):
+    from insider_signal import daily
+    f4 = f4_rows([("GEV", "2026-12-15", "P", 700_000, "ANGEL STEPHEN F"), ("GEV", "2026-12-15", "P", 300_000, "ANGEL STEPHEN F"),
+                  ("ABC", "2026-12-15", "P", 50_000)])
+    f4.loc[:1, ["is_officer", "is_director", "title"]] = [False, True, None]
+    new = pd.DataFrame({"signal": [vt.NAME, "baseline_any_buy", "baseline_any_buy", "ceo_cfo_buy"],
+                        "ticker": ["GEV", "GEV", "ABC", "ABC"], "signal_date": pd.to_datetime(["2026-12-15"] * 4)})
+    pd.DataFrame([{"ticker": "GEV", "signal_date": "2026-12-15", "close": 690.0, "ma200": 600.0, "dollar_vol": 2.1e9}]).to_csv(
+        tmp_path / "c.csv", index=False)
+    body = daily.digest(new, f4, None, {"candidates": 12, "checked": 12, "passed": 1, "failed": []}, tmp_path / "c.csv")
+    assert "HEADLINE SIGNAL: 1 new" in body and "GEV" in body and "$1,000,000" in body
+    assert "ANGEL STEPHEN F (director)" in body and "+15%" in body
+    assert "baseline_any_buy 2" in body and "ABC  public" not in body
+    assert body.count("\n") < 20
+    quiet = daily.digest(new[new.signal != vt.NAME], f4, None, {"candidates": 3, "checked": 3, "passed": 0, "failed": ["XYZ"]})
+    assert "No headline signals" in quiet and "WARNING" in quiet and "XYZ" in quiet
