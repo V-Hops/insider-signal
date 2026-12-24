@@ -16,10 +16,16 @@ import pandas as pd
 COLS = ["logged_at_utc", "signal", "ticker", "signal_date", "prev_hash", "row_hash"]
 
 
+def _read_log(path: Path) -> pd.DataFrame:
+    """Read the log with every column kept as the exact text that was hashed. Without this pandas turns a
+    ticker like "NA" or "NAN" into a float NaN, which breaks verify() and makes append() re-log the same row."""
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
 def append(events: pd.DataFrame, path: Path, since: str | None = None, cooldown_days: int = 365) -> pd.DataFrame:
     """Append new signals; return the newly logged rows. Cooldown is enforced against the LOG,
     because the live data window is too short to see last year's events."""
-    log = pd.read_csv(path) if path.exists() else pd.DataFrame(columns=COLS)
+    log = _read_log(path) if path.exists() else pd.DataFrame(columns=COLS)
     seen = set(zip(log.signal, log.ticker, log.signal_date.astype(str)))
     last = {}
     for r in log.itertuples():
@@ -50,7 +56,7 @@ def append(events: pd.DataFrame, path: Path, since: str | None = None, cooldown_
 
 
 def verify(path: Path) -> bool:
-    log = pd.read_csv(path)
+    log = _read_log(path)
     prev = "GENESIS"
     for r in log.itertuples():
         h = hashlib.sha256("|".join([r.logged_at_utc, r.signal, r.ticker, str(r.signal_date), prev]).encode()).hexdigest()
